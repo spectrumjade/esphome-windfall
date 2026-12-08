@@ -15,7 +15,7 @@ jobs:
     name: Host unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Vendored decoder unchanged (upstream commit 5f3a29c)
         run: cd components/windfall && sha256sum -c ../../tests/vendored.sha256
       - run: cmake -S tests -B build/tests -DCMAKE_BUILD_TYPE=Debug
@@ -32,7 +32,7 @@ jobs:
         esphome: ["2026.11.0", "latest"]
         example: [heltec-v3, heltec-v4, heltec-v3-oled, heltec-v4-oled, heltec-v4-discovery]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -64,7 +64,7 @@ jobs:
       matrix:
         example: [heltec-v3, heltec-v4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
