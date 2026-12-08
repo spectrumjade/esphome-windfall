@@ -1,0 +1,122 @@
+# Windfall on a Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262), US 915 MHz.
+# Station: Ambient Weather WS-2000 (WH65B-type 7-in-1 outdoor array + WH32B indoor sensor).
+#
+# First bring-up: leave `stations:` out (discovery mode), flash, watch the log
+# for "Found fine_offset ..." lines and paste the suggested entries below.
+#
+# EU (868 MHz) sensors: frequency 868300000 and bandwidth 234_3kHz (see the
+# comments in the sx126x block).
+
+substitutions:
+  name: windfall-v3
+
+esphome:
+  name: ${name}
+  friendly_name: Weather Station
+  min_version: 2026.11.0
+
+esp32:
+  board: heltec_wifi_lora_32_V3
+  framework:
+    type: esp-idf
+
+logger:
+api:
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://spectrumjade/esphome-windfall
+    components: [windfall]
+
+spi:
+  clk_pin: GPIO9
+  mosi_pin: GPIO10
+  miso_pin: GPIO11
+
+sx126x:
+  id: lora
+  hw_version: sx1262
+  cs_pin: GPIO8
+  rst_pin: GPIO12
+  busy_pin: GPIO13
+  dio1_pin: GPIO14
+  modulation: FSK
+  frequency: 915000000     # EU: 868300000
+  bandwidth: 312_0kHz      # EU: 234_3kHz
+  bitrate: 17241
+  sync_value: [0x2D, 0xD4]
+  payload_length: 32       # fixed: the longest Fine Offset frame (WS90)
+  crc_enable: false        # the frames carry their own CRC / sum
+  preamble_detect: 2
+  rx_start: true
+  rf_switch: true          # DIO2 switches the antenna path
+  tcxo_voltage: 1_8V
+
+windfall:
+  sx126x_id: lora
+  # dump_raw: true         # log every packet's hex (bring-up on a new station)
+  stations:
+    - id: outdoor
+      protocol: fine_offset
+      model: WH65B         # the WS-2000's 7-in-1 array (0x24 family)
+      station_id: 0x5A     # as printed by discovery; omit = match on model only
+      # wh24_units: true   # only for an old WH24 / HP1000 array (see README)
+      on_id_change: suggest
+    - id: indoor
+      protocol: fine_offset
+      model: WH32B         # indoor temperature / humidity / pressure
+      station_id: 0x3C
+
+sensor:
+  - platform: windfall
+    station: outdoor
+    temperature: { name: "Outdoor Temperature" }
+    humidity: { name: "Outdoor Humidity" }
+    wind_speed: { name: "Wind Speed" }
+    wind_gust: { name: "Wind Gust" }
+    wind_direction: { name: "Wind Direction" }
+    rain_total: { name: "Rain Total" }
+    uv_index: { name: "UV Index" }
+    illuminance: { name: "Illuminance" }
+    rssi: { name: "Outdoor Array Signal" }
+  - platform: windfall
+    station: indoor
+    temperature: { name: "Indoor Temperature" }
+    humidity: { name: "Indoor Humidity" }
+    pressure: { name: "Station Pressure" }
+    rssi: { name: "Indoor Sensor Signal" }
+
+binary_sensor:
+  - platform: windfall
+    station: outdoor
+    battery_low: { name: "Outdoor Array Battery Low" }
+    id_collision: { name: "Outdoor Array ID Collision" }
+  - platform: windfall
+    station: indoor
+    battery_low: { name: "Indoor Sensor Battery Low" }
+    id_collision: { name: "Indoor Sensor ID Collision" }
+
+text_sensor:
+  - platform: windfall
+    station: outdoor
+    radio_id: { name: "Outdoor Array Radio ID" }
+    replacement_candidate: { name: "Outdoor Array Replacement Candidate" }
+  - platform: windfall
+    station: indoor
+    radio_id: { name: "Indoor Sensor Radio ID" }
+    replacement_candidate: { name: "Indoor Sensor Replacement Candidate" }
+
+button:
+  - platform: windfall
+    station: outdoor
+    accept_replacement: { name: "Outdoor Array Accept Replacement" }
+    forget_learned_id: { name: "Outdoor Array Forget Learned ID" }
+  - platform: windfall
+    station: indoor
+    accept_replacement: { name: "Indoor Sensor Accept Replacement" }
+    forget_learned_id: { name: "Indoor Sensor Forget Learned ID" }

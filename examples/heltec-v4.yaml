@@ -1,0 +1,179 @@
+# Windfall on a Heltec WiFi LoRa 32 V4 (ESP32-S3R2 + SX1262 + RF front end), US 915 MHz.
+# Station: Ambient Weather WS-2000 (WH65B-type 7-in-1 outdoor array + WH32B indoor sensor).
+#
+# The V4 has an RF front-end module (PA + LNA) between the SX1262 and the
+# antenna. It must be powered and set to receive, or reception is poor or absent:
+#
+#   GPIO7   front-end supply (HIGH = on)                       V4.2 and V4.3
+#   GPIO2   front-end enable "CSD" (HIGH = on)                 V4.2 and V4.3
+#   GPIO46  GC1109 "CPS": LOW for receive                      V4.2 only
+#   GPIO5   KCT8103L "CTX": LOW = LNA (receive)                V4.3 only
+#   DIO2    TX/RX select, driven by the SX1262 (rf_switch: true)
+#
+# The revision is detected as universal-weather-node does it: with GPIO7 on,
+# GPIO2 read as an input is HIGH on the V4.3 (KCT8103L) and LOW on the V4.2
+# (GC1109). Order at boot (higher priority = earlier):
+#   900  on_boot lambda: power on, detect, drive the detected chip's pin LOW
+#   800  ESPHome sets up the GPIO7 / GPIO2 outputs (briefly LOW)
+#   700  on_boot: GPIO7 and GPIO2 on (receive)
+#   400  sx126x setup (radio reset, configuration, receive)
+# A V3 needs none of this (see heltec-v3.yaml).
+#
+# RSSI: the V4's LNA makes signals read about 20 dB stronger than on a V3.
+# EU (868 MHz) sensors: frequency 868300000 and bandwidth 234_3kHz.
+
+substitutions:
+  name: windfall-v4
+
+esphome:
+  name: ${name}
+  friendly_name: Weather Station
+  min_version: 2026.11.0
+  on_boot:
+    - priority: 900
+      then:
+        - lambda: |-
+            // Detect the front end (before the outputs below are set up at 800).
+            gpio_reset_pin(GPIO_NUM_7);
+            gpio_set_direction(GPIO_NUM_7, GPIO_MODE_OUTPUT);
+            gpio_set_level(GPIO_NUM_7, 1);
+            delay(1);
+            gpio_reset_pin(GPIO_NUM_2);
+            gpio_set_direction(GPIO_NUM_2, GPIO_MODE_INPUT);
+            delay(1);
+            id(fem_kct8103l) = gpio_get_level(GPIO_NUM_2) == 1;
+            // Only the detected chip's control pin is driven: LOW = receive
+            const gpio_num_t ctrl = id(fem_kct8103l) ? GPIO_NUM_5 : GPIO_NUM_46;
+            gpio_reset_pin(ctrl);
+            gpio_set_direction(ctrl, GPIO_MODE_OUTPUT);
+            gpio_set_level(ctrl, 0);
+            if (id(fem_kct8103l))
+              delay(5);  // KCT8103L supply settling
+            ESP_LOGI("heltec_v4", "RF front end: %s (V4.%d), control pin GPIO%d LOW",
+                     id(fem_kct8103l) ? "KCT8103L" : "GC1109", id(fem_kct8103l) ? 3 : 2, (int) ctrl);
+    - priority: 700
+      then:
+        - output.turn_on: fem_power
+        - output.turn_on: fem_enable
+
+globals:
+  - id: fem_kct8103l
+    type: bool
+    initial_value: "false"
+
+output:
+  - platform: gpio
+    id: fem_power
+    pin: GPIO7
+  - platform: gpio
+    id: fem_enable
+    pin: GPIO2
+
+esp32:
+  variant: esp32s3
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+api:
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://spectrumjade/esphome-windfall
+    components: [windfall]
+
+spi:
+  clk_pin: GPIO9
+  mosi_pin: GPIO10
+  miso_pin: GPIO11
+
+sx126x:
+  id: lora
+  hw_version: sx1262
+  cs_pin: GPIO8
+  rst_pin: GPIO12
+  busy_pin: GPIO13
+  dio1_pin: GPIO14
+  modulation: FSK
+  frequency: 915000000     # EU: 868300000
+  bandwidth: 312_0kHz      # EU: 234_3kHz
+  bitrate: 17241
+  sync_value: [0x2D, 0xD4]
+  payload_length: 32       # fixed: the longest Fine Offset frame (WS90)
+  crc_enable: false        # the frames carry their own CRC / sum
+  preamble_detect: 2
+  rx_start: true
+  rf_switch: true          # DIO2 drives the front end's TX/RX select
+  tcxo_voltage: 1_8V
+
+windfall:
+  sx126x_id: lora
+  stations:
+    - id: outdoor
+      protocol: fine_offset
+      model: WH65B
+      station_id: 0x5A     # as printed by discovery
+    - id: indoor
+      protocol: fine_offset
+      model: WH32B
+      station_id: 0x3C
+
+sensor:
+  - platform: windfall
+    station: outdoor
+    temperature: { name: "Outdoor Temperature" }
+    humidity: { name: "Outdoor Humidity" }
+    wind_speed: { name: "Wind Speed" }
+    wind_gust: { name: "Wind Gust" }
+    wind_direction: { name: "Wind Direction" }
+    rain_total: { name: "Rain Total" }
+    uv_index: { name: "UV Index" }
+    illuminance: { name: "Illuminance" }
+    rssi: { name: "Outdoor Array Signal" }
+  - platform: windfall
+    station: indoor
+    temperature: { name: "Indoor Temperature" }
+    humidity: { name: "Indoor Humidity" }
+    pressure: { name: "Station Pressure" }
+    rssi: { name: "Indoor Sensor Signal" }
+
+binary_sensor:
+  - platform: windfall
+    station: outdoor
+    battery_low: { name: "Outdoor Array Battery Low" }
+    id_collision: { name: "Outdoor Array ID Collision" }
+  - platform: windfall
+    station: indoor
+    battery_low: { name: "Indoor Sensor Battery Low" }
+
+text_sensor:
+  - platform: windfall
+    station: outdoor
+    radio_id: { name: "Outdoor Array Radio ID" }
+    replacement_candidate: { name: "Outdoor Array Replacement Candidate" }
+  - platform: windfall
+    station: indoor
+    radio_id: { name: "Indoor Sensor Radio ID" }
+    replacement_candidate: { name: "Indoor Sensor Replacement Candidate" }
+  - platform: template
+    name: "RF Front End"
+    entity_category: diagnostic
+    lambda: |-
+      return std::string(id(fem_kct8103l) ? "KCT8103L (V4.3)" : "GC1109 (V4.2)");
+
+button:
+  - platform: windfall
+    station: outdoor
+    accept_replacement: { name: "Outdoor Array Accept Replacement" }
+    forget_learned_id: { name: "Outdoor Array Forget Learned ID" }
+  - platform: windfall
+    station: indoor
+    accept_replacement: { name: "Indoor Sensor Accept Replacement" }
+    forget_learned_id: { name: "Indoor Sensor Forget Learned ID" }

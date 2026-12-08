@@ -1,0 +1,290 @@
+# Windfall on a Heltec WiFi LoRa 32 V4 with its built-in 128x64 OLED, US 915 MHz.
+# heltec-v4.yaml (RF front end, radio, stations) plus the display pages of
+# heltec-v3-oled.yaml. OLED: SDA GPIO17, SCL GPIO18, reset GPIO21; Vext (GPIO36,
+# active LOW) powers it and is switched on at boot priority 700.
+#
+# OLED wear: the display is on at boot and for display_on_time after each press of
+# the PRG button (GPIO0), then switched off (as universal-weather-node does,
+# default 20 s). A press while it's on shows the next page. The "Display On"
+# button in Home Assistant wakes it too (handy when the board is in a case).
+#
+# Station: Ambient Weather WS-2000 (WH65B-type 7-in-1 outdoor array + WH32B indoor sensor).
+#
+# The V4 has an RF front-end module (PA + LNA) between the SX1262 and the
+# antenna. It must be powered and set to receive, or reception is poor or absent:
+#
+#   GPIO7   front-end supply (HIGH = on)                       V4.2 and V4.3
+#   GPIO2   front-end enable "CSD" (HIGH = on)                 V4.2 and V4.3
+#   GPIO46  GC1109 "CPS": LOW for receive                      V4.2 only
+#   GPIO5   KCT8103L "CTX": LOW = LNA (receive)                V4.3 only
+#   DIO2    TX/RX select, driven by the SX1262 (rf_switch: true)
+#
+# The revision is detected as universal-weather-node does it: with GPIO7 on,
+# GPIO2 read as an input is HIGH on the V4.3 (KCT8103L) and LOW on the V4.2
+# (GC1109). Order at boot (higher priority = earlier):
+#   900  on_boot lambda: power on, detect, drive the detected chip's pin LOW
+#   800  ESPHome sets up the GPIO7 / GPIO2 outputs (briefly LOW)
+#   700  on_boot: GPIO7 and GPIO2 on (receive)
+#   400  sx126x setup (radio reset, configuration, receive)
+# A V3 needs none of this (see heltec-v3.yaml).
+#
+# RSSI: the V4's LNA makes signals read about 20 dB stronger than on a V3.
+# EU (868 MHz) sensors: frequency 868300000 and bandwidth 234_3kHz.
+
+substitutions:
+  display_on_time: 20s        # OLED on-time after boot / a PRG press
+  name: windfall-v4-oled
+
+esphome:
+  name: ${name}
+  friendly_name: Weather Station
+  min_version: 2026.11.0
+  on_boot:
+    - priority: 900
+      then:
+        - lambda: |-
+            // Detect the front end (before the outputs below are set up at 800).
+            gpio_reset_pin(GPIO_NUM_7);
+            gpio_set_direction(GPIO_NUM_7, GPIO_MODE_OUTPUT);
+            gpio_set_level(GPIO_NUM_7, 1);
+            delay(1);
+            gpio_reset_pin(GPIO_NUM_2);
+            gpio_set_direction(GPIO_NUM_2, GPIO_MODE_INPUT);
+            delay(1);
+            id(fem_kct8103l) = gpio_get_level(GPIO_NUM_2) == 1;
+            // Only the detected chip's control pin is driven: LOW = receive
+            const gpio_num_t ctrl = id(fem_kct8103l) ? GPIO_NUM_5 : GPIO_NUM_46;
+            gpio_reset_pin(ctrl);
+            gpio_set_direction(ctrl, GPIO_MODE_OUTPUT);
+            gpio_set_level(ctrl, 0);
+            if (id(fem_kct8103l))
+              delay(5);  // KCT8103L supply settling
+            ESP_LOGI("heltec_v4", "RF front end: %s (V4.%d), control pin GPIO%d LOW",
+                     id(fem_kct8103l) ? "KCT8103L" : "GC1109", id(fem_kct8103l) ? 3 : 2, (int) ctrl);
+    - priority: 700
+      then:
+        - output.turn_on: fem_power
+        - output.turn_on: fem_enable
+        - output.turn_on: vext   # OLED power, before the display is set up (400)
+    - priority: -100              # after everything is set up: display on, timer started
+      then:
+        - script.execute: display_wake
+
+globals:
+  - id: fem_kct8103l
+    type: bool
+    initial_value: "false"
+
+output:
+  - platform: gpio
+    id: fem_power
+    pin: GPIO7
+  - platform: gpio
+    id: fem_enable
+    pin: GPIO2
+  - platform: gpio
+    id: vext
+    pin:
+      number: GPIO36
+      inverted: true   # LOW = rail on
+
+i2c:
+  sda: GPIO17
+  scl: GPIO18
+  frequency: 400kHz
+
+esp32:
+  variant: esp32s3
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+logger:
+api:
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://spectrumjade/esphome-windfall
+    components: [windfall]
+
+spi:
+  clk_pin: GPIO9
+  mosi_pin: GPIO10
+  miso_pin: GPIO11
+
+sx126x:
+  id: lora
+  hw_version: sx1262
+  cs_pin: GPIO8
+  rst_pin: GPIO12
+  busy_pin: GPIO13
+  dio1_pin: GPIO14
+  modulation: FSK
+  frequency: 915000000     # EU: 868300000
+  bandwidth: 312_0kHz      # EU: 234_3kHz
+  bitrate: 17241
+  sync_value: [0x2D, 0xD4]
+  payload_length: 32       # fixed: the longest Fine Offset frame (WS90)
+  crc_enable: false        # the frames carry their own CRC / sum
+  preamble_detect: 2
+  rx_start: true
+  rf_switch: true          # DIO2 drives the front end's TX/RX select
+  tcxo_voltage: 1_8V
+
+windfall:
+  sx126x_id: lora
+  stations:
+    - id: outdoor
+      protocol: fine_offset
+      model: WH65B
+      station_id: 0x5A     # as printed by discovery
+    - id: indoor
+      protocol: fine_offset
+      model: WH32B
+      station_id: 0x3C
+
+sensor:
+  - platform: windfall
+    station: outdoor
+    temperature: { name: "Outdoor Temperature", id: out_temp }
+    humidity: { name: "Outdoor Humidity", id: out_hum }
+    wind_speed: { name: "Wind Speed", id: wind }
+    wind_gust: { name: "Wind Gust", id: gust }
+    wind_direction: { name: "Wind Direction", id: wind_dir }
+    rain_total: { name: "Rain Total", id: rain }
+    uv_index: { name: "UV Index", id: uv }
+    illuminance: { name: "Illuminance" }
+    rssi: { name: "Outdoor Array Signal", id: out_rssi }
+  - platform: windfall
+    station: indoor
+    temperature: { name: "Indoor Temperature", id: in_temp }
+    humidity: { name: "Indoor Humidity", id: in_hum }
+    pressure: { name: "Station Pressure", id: pressure }
+
+binary_sensor:
+  - platform: gpio
+    id: prg_button
+    internal: true
+    pin:
+      number: GPIO0
+      inverted: true              # pressed = LOW
+      mode:
+        input: true
+        pullup: true
+      ignore_strapping_warning: true   # GPIO0 is a boot strapping pin; only read here
+    filters:
+      - delayed_on: 20ms          # debounce
+    on_press:
+      - if:
+          condition:
+            lambda: return id(oled).is_on();
+          then:
+            - display.page.show_next: oled
+            - component.update: oled
+      - script.execute: display_wake
+  - platform: windfall
+    station: outdoor
+    battery_low: { name: "Outdoor Array Battery Low" }
+    id_collision: { name: "Outdoor Array ID Collision" }
+  - platform: windfall
+    station: indoor
+    battery_low: { name: "Indoor Sensor Battery Low" }
+
+text_sensor:
+  - platform: windfall
+    station: outdoor
+    radio_id: { name: "Outdoor Array Radio ID" }
+    replacement_candidate: { name: "Outdoor Array Replacement Candidate" }
+  - platform: windfall
+    station: indoor
+    radio_id: { name: "Indoor Sensor Radio ID" }
+    replacement_candidate: { name: "Indoor Sensor Replacement Candidate" }
+  - platform: template
+    name: "RF Front End"
+    entity_category: diagnostic
+    lambda: |-
+      return std::string(id(fem_kct8103l) ? "KCT8103L (V4.3)" : "GC1109 (V4.2)");
+
+button:
+  - platform: template
+    name: "Display On"
+    icon: mdi:monitor
+    on_press:
+      - script.execute: display_wake
+  - platform: windfall
+    station: outdoor
+    accept_replacement: { name: "Outdoor Array Accept Replacement" }
+    forget_learned_id: { name: "Outdoor Array Forget Learned ID" }
+  - platform: windfall
+    station: indoor
+    accept_replacement: { name: "Indoor Sensor Accept Replacement" }
+    forget_learned_id: { name: "Indoor Sensor Forget Learned ID" }
+
+font:
+  - file: "gfonts://Roboto Condensed"
+    id: small
+    size: 12                      # 15 px per line including descenders: 4 lines fit in 64 px
+  - file: "gfonts://Roboto Condensed@700"
+    id: big
+    size: 22
+
+display:
+  - platform: ssd1306_i2c
+    id: oled
+    model: SSD1306 128x64
+    address: 0x3C
+    reset_pin: GPIO21
+    rotation: 0
+    update_interval: 2s
+    # Line height = the font's baseline + descender (15 px for this font: the
+    # bottom of g, p, y), so the lowest line, anchored to the bottom edge, fits.
+    pages:
+      # page 1: outside
+      - id: page_outdoor
+        lambda: |-
+          const int h = id(small).get_baseline() + id(small).get_descender(), bottom = it.get_height();
+          auto val = [](float v, const char *fmt) { return std::isnan(v) ? std::string("--") : str_sprintf(fmt, v); };
+          it.printf(0, 0, id(big), "%s°C", val(id(out_temp).state, "%.1f").c_str());
+          it.printf(127, 0, id(small), TextAlign::TOP_RIGHT, "%s %%", val(id(out_hum).state, "%.0f").c_str());
+          it.printf(127, h, id(small), TextAlign::TOP_RIGHT, "UV %s", val(id(uv).state, "%.0f").c_str());
+          static const char *const dirs[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+          const float d = id(wind_dir).state;
+          const char *dir = std::isnan(d) ? "-" : dirs[((int) ((d + 22.5f) / 45.0f)) % 8];
+          it.printf(0, bottom - 2 * h, id(small), "Wind %s / %s m/s %s", val(id(wind).state, "%.1f").c_str(),
+                    val(id(gust).state, "%.1f").c_str(), dir);
+          it.printf(0, bottom - h, id(small), "Rain %s mm", val(id(rain).state, "%.1f").c_str());
+      # page 2: inside
+      - id: page_indoor
+        lambda: |-
+          const int h = id(small).get_baseline() + id(small).get_descender(), bottom = it.get_height();
+          auto val = [](float v, const char *fmt) { return std::isnan(v) ? std::string("--") : str_sprintf(fmt, v); };
+          it.printf(0, 0, id(big), "%s°C", val(id(in_temp).state, "%.1f").c_str());
+          it.print(127, 0, id(small), TextAlign::TOP_RIGHT, "Indoor");
+          it.printf(127, h, id(small), TextAlign::TOP_RIGHT, "%s %%", val(id(in_hum).state, "%.0f").c_str());
+          it.printf(0, bottom - 2 * h, id(small), "%s hPa", val(id(pressure).state, "%.1f").c_str());
+          it.printf(0, bottom - h, id(small), "Array signal %s dBm", val(id(out_rssi).state, "%.0f").c_str());
+
+interval:
+  - interval: 6s                  # next page, only while the display is on
+    then:
+      - if:
+          condition:
+            lambda: return id(oled).is_on();
+          then:
+            - display.page.show_next: oled
+            - component.update: oled
+
+script:
+  - id: display_wake            # on now, off after display_on_time (a new call restarts the timer)
+    mode: restart
+    then:
+      - lambda: id(oled).turn_on();
+      - component.update: oled
+      - delay: ${display_on_time}
+      - lambda: id(oled).turn_off();

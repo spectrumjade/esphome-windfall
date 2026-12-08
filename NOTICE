@@ -1,0 +1,34 @@
+Windfall - ESPHome external component for wireless weather-station sensors
+Copyright (c) 2026 Justin Gerace. MIT License (see LICENSE).
+
+This project includes and adapts code from universal-weather-node
+  by Gerhard Massenbichler
+  https://github.com/franzenhof/universal-weather-node
+  commit 5f3a29c21d05f97f168c375ae1f76fe5c6527bf4
+  MIT License, Copyright (c) 2026 Gerhard Massenbichler
+
+1. Vendored unmodified (byte-identical to the commit above):
+     components/windfall/FineOffsetDecoder.h
+     components/windfall/FineOffsetDecoder.cpp
+   from lib/FineOffsetSensorReceiver/src/. Their license is
+   components/windfall/FineOffsetDecoder.LICENSE (copy of
+   lib/FineOffsetSensorReceiver/LICENSE). The files are kept in the component's
+   top directory because ESPHome copies only that directory's sources for an
+   external component.
+
+2. Ported (rewritten for this component, logic follows upstream):
+   - the replacement candidate after a battery change (rfReplaceCandidate(),
+     rfSameKind(), src/rf_sensors_data.cpp) -> components/windfall/wf_binding.*
+   - freshness window and nominal send intervals (rfFreshMs(),
+     rfNominalIntervalMs(), rfFixedIntervalMs(), rfSendsOnChange())
+     -> wf_protocol.h, proto_fine_offset.cpp
+   - the ID-collision part of the reception watchdog (src/reception_window.*,
+     rfGapImpossible() in src/rf_schedule.cpp) -> wf_collision.*
+   - the rain glitch filter, simplified from filterRainTotal()
+     (src/rf_sensors_data.cpp) -> wf_rain.*
+   - the decoder test vectors of test/firmware_fineoffset.cpp
+     -> tests/test_decoder.cpp
+
+The upstream decoder is itself an independent implementation from the
+published protocol descriptions of the rtl_433 project's documentation; it
+contains no rtl_433 code.
