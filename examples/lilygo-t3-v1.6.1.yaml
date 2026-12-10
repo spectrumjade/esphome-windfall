@@ -1,0 +1,201 @@
+# Windfall on a LilyGO T3 V1.6.1 (ESP32 + SX1276 + 128x64 OLED), US 915 MHz.
+#
+# Station: Ambient Weather WS-2000 (WH65B-type 7-in-1 outdoor array + WH32B indoor sensor).
+# Remove `stations:` (and the platform: windfall entities) for discovery mode.
+#
+#   SX1276: SCK GPIO5, MISO GPIO19, MOSI GPIO27, CS GPIO18, RST GPIO23, DIO0 GPIO26
+#   OLED:   SDA GPIO21, SCL GPIO22 (no reset pin; always powered)
+#
+# SX1276 vs. the SX1262 of the Heltec boards:
+# - FSK bandwidth is single-sided on the SX127x: 125_0kHz here passes +/-125 kHz,
+#   about the 234-312 kHz (total) the Heltec examples use.
+# - ESPHome before 2026.12 reports no RSSI for FSK packets (the signal sensors
+#   stay "unknown", min_rssi has no effect) and can't set the AFC bandwidth
+#   (the chip's 50 kHz default stays; windfall warns about it at compile time).
+#   With 2026.12, uncomment afc_bandwidth below. Its FSK RSSI is read after the
+#   packet, so it may show the noise floor rather than the sensor's signal.
+# - No front-end amplifier: less range than a Heltec V4.
+#
+# OLED wear: the display is on at boot and for display_on_time after that, then
+# switched off; the "Display On" button in Home Assistant wakes it again. (The
+# T3 V1.6.1 has no free user button; with a button on a spare GPIO, copy the
+# binary_sensor from heltec-v3-oled.yaml.) SSD1306 "display off" leaves the
+# pixels dark, which is what prevents burn-in; the panel itself stays powered.
+
+substitutions:
+  name: windfall-t3
+  display_on_time: 20s        # OLED on-time after boot / a "Display On" press
+
+esphome:
+  name: ${name}
+  friendly_name: Weather Station
+  min_version: 2026.11.0
+  on_boot:
+    - priority: -100              # after everything is set up: display on, timer started
+      then:
+        - script.execute: display_wake
+
+esp32:
+  board: ttgo-lora32-v21
+  framework:
+    type: esp-idf
+
+logger:
+api:
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://spectrumjade/esphome-windfall
+    components: [windfall]
+
+spi:
+  clk_pin:
+    number: GPIO5
+    ignore_strapping_warning: true   # the board's SPI clock; fine once booted
+  mosi_pin: GPIO27
+  miso_pin: GPIO19
+
+sx127x:
+  id: lora
+  cs_pin: GPIO18
+  rst_pin: GPIO23
+  dio0_pin: GPIO26          # "packet received"
+  modulation: FSK
+  frequency: 915000000      # EU: 868300000
+  bandwidth: 125_0kHz       # single-sided: +/-125 kHz
+  # afc_bandwidth: 166_7kHz # ESPHome 2026.12+ (AFC runs on every packet)
+  bitrate: 17241
+  bitsync: true             # bit synchronizer (needed in packet mode)
+  packet_mode: true
+  payload_length: 32
+  sync_value: [0x2D, 0xD4]
+  crc_enable: false
+  preamble_polarity: 0xAA
+  preamble_detect: 2        # bytes of preamble before the receiver locks on
+  preamble_errors: 10       # tolerance (the chip's recommended value)
+  rx_start: true
+
+windfall:
+  sx127x_id: lora
+  stations:
+    - id: outdoor
+      model: WH65B
+      station_id: 0x5A
+    - id: indoor
+      model: WH32B
+      station_id: 0x3C
+
+sensor:
+  - platform: windfall
+    station: outdoor
+    temperature: { name: "Outdoor Temperature", id: out_temp }
+    humidity: { name: "Outdoor Humidity", id: out_hum }
+    wind_speed: { name: "Wind Speed", id: wind }
+    wind_gust: { name: "Wind Gust", id: gust }
+    wind_direction: { name: "Wind Direction", id: wind_dir }
+    rain_total: { name: "Rain Total", id: rain }
+    uv_index: { name: "UV Index", id: uv }
+    illuminance: { name: "Illuminance" }
+    rssi: { name: "Outdoor Array Signal", id: out_rssi }
+  - platform: windfall
+    station: indoor
+    temperature: { name: "Indoor Temperature", id: in_temp }
+    humidity: { name: "Indoor Humidity", id: in_hum }
+    pressure: { name: "Station Pressure", id: pressure }
+
+binary_sensor:
+  - platform: windfall
+    station: outdoor
+    battery_low: { name: "Outdoor Array Battery Low" }
+    id_collision: { name: "Outdoor Array ID Collision" }
+  - platform: windfall
+    station: indoor
+    battery_low: { name: "Indoor Sensor Battery Low" }
+
+text_sensor:
+  - platform: windfall
+    station: outdoor
+    radio_id: { name: "Outdoor Array Radio ID" }
+    replacement_candidate: { name: "Outdoor Array Replacement Candidate" }
+
+button:
+  - platform: template
+    name: "Display On"
+    icon: mdi:monitor
+    on_press:
+      - script.execute: display_wake
+  - platform: windfall
+    station: outdoor
+    accept_replacement: { name: "Outdoor Array Accept Replacement" }
+    forget_learned_id: { name: "Outdoor Array Forget Learned ID" }
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 400kHz
+
+font:
+  - file: "gfonts://Roboto Condensed"
+    id: small
+    size: 12                      # 15 px per line including descenders: 4 lines fit in 64 px
+  - file: "gfonts://Roboto Condensed@700"
+    id: big
+    size: 22
+
+display:
+  - platform: ssd1306_i2c
+    id: oled
+    model: SSD1306 128x64
+    address: 0x3C
+    update_interval: 2s
+    # Line height = the font's baseline + descender (15 px for this font: the
+    # bottom of g, p, y), so the lowest line, anchored to the bottom edge, fits.
+    pages:
+      # page 1: outside
+      - id: page_outdoor
+        lambda: |-
+          const int h = id(small).get_baseline() + id(small).get_descender(), bottom = it.get_height();
+          auto val = [](float v, const char *fmt) { return std::isnan(v) ? std::string("--") : str_sprintf(fmt, v); };
+          it.printf(0, 0, id(big), "%s°C", val(id(out_temp).state, "%.1f").c_str());
+          it.printf(127, 0, id(small), TextAlign::TOP_RIGHT, "%s %%", val(id(out_hum).state, "%.0f").c_str());
+          it.printf(127, h, id(small), TextAlign::TOP_RIGHT, "UV %s", val(id(uv).state, "%.0f").c_str());
+          static const char *const dirs[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+          const float d = id(wind_dir).state;
+          const char *dir = std::isnan(d) ? "-" : dirs[((int) ((d + 22.5f) / 45.0f)) % 8];
+          it.printf(0, bottom - 2 * h, id(small), "Wind %s / %s m/s %s", val(id(wind).state, "%.1f").c_str(),
+                    val(id(gust).state, "%.1f").c_str(), dir);
+          it.printf(0, bottom - h, id(small), "Rain %s mm", val(id(rain).state, "%.1f").c_str());
+      # page 2: inside
+      - id: page_indoor
+        lambda: |-
+          const int h = id(small).get_baseline() + id(small).get_descender(), bottom = it.get_height();
+          auto val = [](float v, const char *fmt) { return std::isnan(v) ? std::string("--") : str_sprintf(fmt, v); };
+          it.printf(0, 0, id(big), "%s°C", val(id(in_temp).state, "%.1f").c_str());
+          it.print(127, 0, id(small), TextAlign::TOP_RIGHT, "Indoor");
+          it.printf(127, h, id(small), TextAlign::TOP_RIGHT, "%s %%", val(id(in_hum).state, "%.0f").c_str());
+          it.printf(0, bottom - 2 * h, id(small), "%s hPa", val(id(pressure).state, "%.1f").c_str());
+          it.printf(0, bottom - h, id(small), "Array signal %s dBm", val(id(out_rssi).state, "%.0f").c_str());
+
+interval:
+  - interval: 6s                  # next page, only while the display is on
+    then:
+      - if:
+          condition:
+            lambda: return id(oled).is_on();
+          then:
+            - display.page.show_next: oled
+            - component.update: oled
+
+script:
+  - id: display_wake            # on now, off after display_on_time (a new call restarts the timer)
+    mode: restart
+    then:
+      - lambda: id(oled).turn_on();
+      - component.update: oled
+      - delay: ${display_on_time}
+      - lambda: id(oled).turn_off();

@@ -1,7 +1,8 @@
 # Windfall
 
 An [ESPHome](https://esphome.io) external component that receives wireless weather-station sensors with
-the SX1262 radio of a **Heltec WiFi LoRa 32 V3 or V4** and publishes their values to Home Assistant as
+the SX1262 radio of a **Heltec WiFi LoRa 32 V3 or V4** (or the SX1276 of a **LilyGO T3**) and publishes
+their values to Home Assistant as
 ordinary ESPHome sensors. No console or gateway needed.
 
 The first protocol is **Fine Offset** (FSK, 868 / 915 MHz), the sensors sold as **Ecowitt, Ambient
@@ -35,6 +36,7 @@ Gerhard Massenbichler (MIT). See [Credits](#credits-and-license).
 | Heltec WiFi LoRa 32 **V3** (ESP32-S3 + SX1262) | [`examples/heltec-v3.yaml`](examples/heltec-v3.yaml) |
 | Heltec WiFi LoRa 32 **V4** (ESP32-S3R2 + SX1262 + RF front end) | [`examples/heltec-v4.yaml`](examples/heltec-v4.yaml): the front end must be powered, see [below](#heltec-v4-rf-front-end) |
 | Built-in OLED (both boards) | [`examples/heltec-v3-oled.yaml`](examples/heltec-v3-oled.yaml), [`examples/heltec-v4-oled.yaml`](examples/heltec-v4-oled.yaml): ESPHome's own `ssd1306_i2c`, not part of the component |
+| LilyGO **T3 V1.6.1** (ESP32 + SX1276 + OLED) | [`examples/lilygo-t3-v1.6.1.yaml`](examples/lilygo-t3-v1.6.1.yaml), discovery only: [`examples/lilygo-t3-discovery.yaml`](examples/lilygo-t3-discovery.yaml); see [SX1276 boards](#sx1276-boards) |
 
 Use the band of your sensors: **US 915 MHz** (Ambient Weather and US Ecowitt) or **EU 868.3 MHz**, with a
 matching antenna.
@@ -109,9 +111,10 @@ external_components:
     components: [windfall]
 ```
 
-The radio is ESPHome's own [`sx126x`](https://esphome.io/components/sx126x/) component. Windfall
-registers with it as a packet listener, so no `on_packet:` lambda is needed. At validation time Windfall
-checks the `sx126x` settings against the enabled protocols and **warns** on a mismatch (modulation,
+The radio is ESPHome's own [`sx126x`](https://esphome.io/components/sx126x/) component (or
+[`sx127x`](https://esphome.io/components/sx127x/) for an SX1276, see [SX1276 boards](#sx1276-boards)).
+Windfall registers with it as a packet listener, so no `on_packet:` lambda is needed. At validation time
+Windfall checks the radio settings against the enabled protocols and **warns** on a mismatch (modulation,
 bitrate, sync word, payload length, CRC / whitening, frequency).
 
 ## Discovery
@@ -144,7 +147,7 @@ of the same family.
 
 ```yaml
 windfall:
-  sx126x_id: lora
+  sx126x_id: lora                 # or sx127x_id; optional when there is only one radio
   protocols: [fine_offset]        # default
   dump_raw: false
   discovery_log_interval: 60s
@@ -343,12 +346,32 @@ LNA, RSSI readings are about 20 dB higher than on a V3.
 - **Antenna.** Use one made for your band (915 vs. 868 MHz), vertical, away from metal and the ESP32.
 - `dump_raw: true` shows whether anything arrives at all, even frames that don't decode.
 
+## SX1276 boards
+
+Boards with an SX1276 (SX127x) radio, such as the LilyGO T3, work through ESPHome's `sx127x` component:
+use `sx127x_id` instead of `sx126x_id`
+([`examples/lilygo-t3-v1.6.1.yaml`](examples/lilygo-t3-v1.6.1.yaml)). Not tested with real sensors yet.
+Compared with the SX1262 boards:
+
+- **Bandwidth is single-sided** on the SX127x: `bandwidth: 125_0kHz` passes ±125 kHz, about what
+  `234_3kHz`–`312_0kHz` (total) are on the SX1262. `bitsync: true`, `packet_mode: true` and a
+  `dio0_pin` are required.
+- **AFC.** The SX127x runs automatic frequency correction on every packet with its own filter
+  (`afc_bandwidth`). ESPHome before 2026.12 can't set it and leaves the chip's 50 kHz, narrower than the
+  signal, which may cost range. With 2026.12, set `afc_bandwidth: 166_7kHz`.
+- **RSSI.** ESPHome before 2026.12 reports none for FSK packets: the `rssi` sensors stay unknown and
+  `min_rssi` has no effect. 2026.12 reads it after the packet, so it may show the noise floor rather
+  than the sensor's signal.
+- **Range.** No front-end amplifier, unlike the Heltec V4.
+
+Windfall warns at compile time about the first two (and a narrow `bandwidth`).
+
 ## Architecture and adding protocols
 
 ```
 components/windfall/
   __init__.py, sensor.py, binary_sensor.py, text_sensor.py, button.py   ESPHome config + codegen
-  windfall.h/.cpp            hub: sx126x listener, dispatch to protocols, discovery
+  windfall.h/.cpp            hub: sx126x / sx127x listener, dispatch to protocols, discovery
   windfall_station.h/.cpp    station: entities, freshness, binding, preferences
   wf_reading.h               protocol-neutral Reading (measurements, flags, ID, RSSI)
   wf_protocol.h              Protocol interface: decode(), same_kind(), nominal / fixed interval, format_id()
@@ -389,7 +412,8 @@ Tests: the decoder (upstream's vectors plus hand-checked WH65 and WH32B frames),
 `Reading` mapping, the boot rules and replacement candidate, the collision detector and the rain logic.
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs them. It also runs `esphome config` and
 `esphome compile` on every example, with the pinned minimum ESPHome (2026.11.0) and with the latest
-release. A pre-release job covers the `sx126x` listener API that changed in ESPHome 2026.12.
+release. A pre-release job covers the `sx126x` / `sx127x` listener API that changed in ESPHome 2026.12
+(the T3 example with `afc_bandwidth` set).
 
 ## Credits and license
 

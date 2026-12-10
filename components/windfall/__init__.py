@@ -1,22 +1,22 @@
 """Windfall: wireless weather-station sensors (Fine Offset / Ecowitt / Ambient Weather ...)
-received with ESPHome's sx126x component."""
+received with ESPHome's sx126x (SX1262 ...) or sx127x (SX1276 ...) component."""
 
 import logging
 
 import esphome.codegen as cg
-from esphome.components import sx126x
+from esphome.components import sx126x, sx127x
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_MODEL, CONF_PROTOCOL
+from esphome.const import CONF_ID, CONF_MODEL, CONF_PROTOCOL, __version__ as ESPHOME_VERSION
 from esphome.core import CORE
 import esphome.final_validate as fv
 
 _LOGGER = logging.getLogger(__name__)
 
 CODEOWNERS = ["@spectrumjade"]
-DEPENDENCIES = ["sx126x"]
 MULTI_CONF = False
 
 CONF_SX126X_ID = "sx126x_id"
+CONF_SX127X_ID = "sx127x_id"
 CONF_PROTOCOLS = "protocols"
 CONF_DUMP_RAW = "dump_raw"
 CONF_DISCOVERY_LOG_INTERVAL = "discovery_log_interval"
@@ -28,7 +28,7 @@ CONF_ON_ID_CHANGE = "on_id_change"
 CONF_MIN_RSSI = "min_rssi"
 
 windfall_ns = cg.esphome_ns.namespace("windfall")
-Windfall = windfall_ns.class_("Windfall", cg.Component, sx126x.SX126xListener)
+Windfall = windfall_ns.class_("Windfall", cg.Component)
 WindfallStation = windfall_ns.class_("WindfallStation")
 
 # ---- protocols ---------------------------------------------------------------
@@ -95,7 +95,7 @@ PROTOCOLS = {
         "define": "WINDFALL_PROTOCOL_FINE_OFFSET",
         "sources": ["proto_fine_offset.cpp", "FineOffsetDecoder.cpp"],
         "models": FINE_OFFSET_MODELS,
-        # radio settings the protocol needs (checked against the sx126x config)
+        # radio settings the protocol needs (checked against the radio's config)
         "bitrate": 17241,
         "sync_value": [0x2D, 0xD4],
         "min_payload_length": 32,  # the longest frame (WS90); WH65 17, WH25 family 8
@@ -195,11 +195,51 @@ def _validate_hub(config):
     return config
 
 
+# The supported radios: ESPHome component, config key, define for the C++ side.
+RADIOS = {
+    "sx126x": (CONF_SX126X_ID, sx126x.SX126x, "WINDFALL_RADIO_SX126X"),
+    "sx127x": (CONF_SX127X_ID, sx127x.SX127x, "WINDFALL_RADIO_SX127X"),
+}
+
+
+def _choose_radio(config):
+    """Use the configured radio component when there is exactly one."""
+    if not isinstance(config, dict):
+        return config
+    given = [name for name, (key, _, _) in RADIOS.items() if key in config]
+    if len(given) > 1:
+        raise cv.Invalid("Use either sx126x_id or sx127x_id, not both")
+    if given:
+        return config
+    present = [name for name in RADIOS if name in CORE.loaded_integrations]
+    if not present:
+        raise cv.Invalid(
+            "windfall needs a radio: an sx126x (SX1262, e.g. Heltec V3 / V4) or an "
+            "sx127x (SX1276, e.g. LilyGO T3) component"
+        )
+    if len(present) > 1:
+        raise cv.Invalid("Both sx126x and sx127x are configured: set sx126x_id or sx127x_id")
+    key, cls, _ = RADIOS[present[0]]
+    config = dict(config)
+    config[key] = cv.use_id(cls)(None)
+    return config
+
+
+def _radio(config):
+    """(name, config key) of the radio this hub uses."""
+    for name, (key, _, _) in RADIOS.items():
+        if key in config:
+            return name, key
+    raise ValueError("no radio")
+
+
 CONFIG_SCHEMA = cv.All(
+    _choose_radio,
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(Windfall),
-            cv.GenerateID(CONF_SX126X_ID): cv.use_id(sx126x.SX126x),
+            cv.Optional(CONF_SX126X_ID): cv.use_id(sx126x.SX126x),
+            cv.Optional(CONF_SX127X_ID): cv.use_id(sx127x.SX127x),
             cv.Optional(CONF_PROTOCOLS, default=["fine_offset"]): cv.All(
                 cv.ensure_list(cv.one_of(*PROTOCOLS, lower=True)), cv.Length(min=1)
             ),
@@ -215,11 +255,61 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-def _check_radio(config):
-    """Warn (not fail) when the sx126x settings don't suit the enabled protocols."""
-    full = fv.full_config.get()
+def _esphome_at_least(major, minor):
+    parts = ESPHOME_VERSION.split(".")
     try:
-        path = full.get_path_for_id(config[CONF_SX126X_ID])[:-1]
+        return (int(parts[0]), int(parts[1])) >= (major, minor)
+    except (ValueError, IndexError):
+        return True
+
+
+def _khz(value):
+    """'125_0kHz' -> 125.0"""
+    try:
+        return float(str(value).lower().replace("khz", "").replace("_", "."))
+    except ValueError:
+        return None
+
+
+def _check_sx127x(config, radio):
+    """SX127x specifics. Its FSK bandwidths are single-sided (the filter passes
+    +/- the value): 125 kHz there matches 250 kHz on an SX126x."""
+    problems = []
+    if not radio.get("packet_mode", False):
+        problems.append("packet_mode should be true (otherwise no packets are delivered)")
+    if radio.get("dio0_pin") is None:
+        problems.append("dio0_pin is needed: it signals a received packet")
+    bw = _khz(radio.get("bandwidth"))
+    if bw is not None and bw < 100:
+        problems.append(
+            f"bandwidth {bw:g} kHz is narrow for these sensors (single-sided on the SX127x): "
+            "use 125_0kHz"
+        )
+    if _esphome_at_least(2026, 12):
+        afc = _khz(radio.get("afc_bandwidth", "50_0kHz"))
+        if bw is not None and afc is not None and afc < bw:
+            problems.append(
+                f"afc_bandwidth {afc:g} kHz is narrower than bandwidth {bw:g} kHz: "
+                "use 166_7kHz (AFC runs on every packet)"
+            )
+    else:
+        problems.append(
+            "ESPHome before 2026.12 leaves the AFC bandwidth at the chip's 50 kHz "
+            "(narrower than the signal), which may cost range; 2026.12 adds afc_bandwidth"
+        )
+        if any(CONF_MIN_RSSI in st for st in config[CONF_STATIONS]):
+            problems.append(
+                "ESPHome before 2026.12 reports no RSSI for FSK packets: min_rssi has no effect"
+            )
+    return problems
+
+
+def _check_radio(config):
+    """Warn (not fail) when the radio settings don't suit the enabled protocols."""
+    full = fv.full_config.get()
+    radio_name, key = _radio(config)
+    try:
+        path = full.get_path_for_id(config[key])[:-1]
         radio = full.get_config_for_path(path)
     except (KeyError, IndexError):
         return config
@@ -247,7 +337,7 @@ def _check_radio(config):
             )
         if radio.get("crc_enable", False):
             problems.append("crc_enable should be false (the frames carry their own checks)")
-        if radio.get("whitening_enable", False):
+        if radio.get("whitening_enable", False):  # sx126x only
             problems.append("whitening_enable should be false")
         if not radio.get("rx_start", True):
             problems.append("rx_start should be true (receive after setup)")
@@ -255,8 +345,10 @@ def _check_radio(config):
         if not any(abs(freq - f) <= 200_000 for f, _ in proto["frequencies"]):
             bands = " or ".join(label for _, label in proto["frequencies"])
             problems.append(f"frequency {freq / 1e6:.3f} MHz is not near {bands}")
+    if radio_name == "sx127x":
+        problems += _check_sx127x(config, radio)
     for problem in dict.fromkeys(problems):
-        _LOGGER.warning("windfall: sx126x settings: %s", problem)
+        _LOGGER.warning("windfall: %s settings: %s", radio_name, problem)
     return config
 
 
@@ -266,7 +358,9 @@ FINAL_VALIDATE_SCHEMA = _check_radio
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    radio = await cg.get_variable(config[CONF_SX126X_ID])
+    name, key = _radio(config)
+    cg.add_define(RADIOS[name][2])
+    radio = await cg.get_variable(config[key])
     cg.add(var.set_radio(radio))
     for name in config[CONF_PROTOCOLS]:
         cg.add_define(PROTOCOLS[name]["define"])

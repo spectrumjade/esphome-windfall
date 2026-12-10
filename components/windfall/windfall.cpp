@@ -9,6 +9,7 @@
 #endif
 
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -46,6 +47,11 @@ void Windfall::setup() {
 
 void Windfall::dump_config() {
   ESP_LOGCONFIG(TAG, "Windfall:");
+#if defined(WINDFALL_RADIO_SX126X)
+  ESP_LOGCONFIG(TAG, "  Radio: sx126x");
+#else
+  ESP_LOGCONFIG(TAG, "  Radio: sx127x");
+#endif
   for (const Protocol *p : this->protocols_)
     ESP_LOGCONFIG(TAG, "  Protocol: %s", p->name());
   ESP_LOGCONFIG(TAG, "  Dump raw packets: %s", YESNO(this->dump_raw_));
@@ -75,7 +81,9 @@ void Windfall::handle_packet(const uint8_t *data, size_t len, float rssi) {
     for (size_t i = 0; i < n; i++)
       snprintf(hex + 2 * i, 3, "%02X", data[i]);
     hex[2 * n] = '\0';
-    ESP_LOGI(TAG, "Raw packet, %u bytes, RSSI %.1f dBm: %s%s", (unsigned) len, rssi, hex, len > n ? "..." : "");
+    char rs[16];
+    ESP_LOGI(TAG, "Raw packet, %u bytes, RSSI %s: %s%s", (unsigned) len, format_rssi(rssi, rs, sizeof(rs)), hex,
+             len > n ? "..." : "");
   }
   for (size_t i = 0; i < this->protocols_.size(); i++) {
     const Protocol *p = this->protocols_[i];
@@ -137,6 +145,14 @@ WindfallStation *Windfall::match_(uint8_t protocol, const Reading &r, const Seen
   return match;
 }
 
+const char *format_rssi(float rssi, char *buf, size_t len) {
+  if (std::isnan(rssi))
+    snprintf(buf, len, "unknown");
+  else
+    snprintf(buf, len, "%.1f dBm", rssi);
+  return buf;
+}
+
 void format_values(const Reading &r, char *buf, size_t len) {
   size_t pos = 0;
   buf[0] = '\0';
@@ -171,13 +187,14 @@ void Windfall::log_unmatched_(uint8_t protocol, const Reading &r, SeenSensor &se
   seen.logged = true;
   seen.last_log_ms = now;
   const Protocol *p = this->protocols_[protocol];
-  char id[16], values[384], channel[24] = "";
+  char id[16], values[384], channel[24] = "", rs[16];
+  format_rssi(r.rssi, rs, sizeof(rs));
   p->format_id(r.kind, r.id, id, sizeof(id));
   format_values(r, values, sizeof(values));
   if (r.channel)
     snprintf(channel, sizeof(channel), ", channel %u", r.channel);
   if (!this->stations_.empty()) {
-    ESP_LOGD(TAG, "Unassigned %s %s, ID %s%s, RSSI %.1f dBm: %s", p->name(), r.model, id, channel, r.rssi, values);
+    ESP_LOGD(TAG, "Unassigned %s %s, ID %s%s, RSSI %s: %s", p->name(), r.model, id, channel, rs, values);
     return;
   }
   char lower_id[16];
@@ -191,13 +208,13 @@ void Windfall::log_unmatched_(uint8_t protocol, const Reading &r, SeenSensor &se
     if (*c >= 'A' && *c <= 'Z')
       *c = (char) (*c - 'A' + 'a');
   ESP_LOGI(TAG,
-           "Found %s %s, ID %s%s, RSSI %.1f dBm (%" PRIu32 " frames): %s\n"
+           "Found %s %s, ID %s%s, RSSI %s (%" PRIu32 " frames): %s\n"
            "  Add to windfall: stations:\n"
            "    - id: %s_%s\n"
            "      protocol: %s\n"
            "      model: %s\n"
            "      station_id: %s",
-           p->name(), r.model, id, channel, r.rssi, seen.frames, values, model, lower_id, p->name(), r.model, id);
+           p->name(), r.model, id, channel, rs, seen.frames, values, model, lower_id, p->name(), r.model, id);
 }
 
 void Windfall::tick_() {

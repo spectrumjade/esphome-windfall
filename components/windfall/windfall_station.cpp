@@ -255,7 +255,8 @@ void WindfallStation::handle_reading(const Reading &r, const SeenSensor &seen, u
 #endif
   char values[384];
   format_values(r, values, sizeof(values));
-  ESP_LOGD(TAG, "Station '%s' (%s, RSSI %.1f dBm): %s", this->key_, r.model, r.rssi, values);
+  char rs[16];
+  ESP_LOGD(TAG, "Station '%s' (%s, RSSI %s): %s", this->key_, r.model, format_rssi(r.rssi, rs, sizeof(rs)), values);
 }
 
 size_t WindfallStation::candidates_(uint32_t now, const SeenSensor **out, size_t max) const {
