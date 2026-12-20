@@ -28,8 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 2026.11.0 = the pinned minimum (min_version); latest = the current release
-        esphome: ["2026.11.0", "latest"]
+        # 2026.12.0 = the pinned minimum (min_version); latest = the current release
+        esphome: ["2026.12.0", "latest"]
         example: [heltec-v3, heltec-v4, heltec-v3-oled, heltec-v4-oled, heltec-v4-discovery, lilygo-t3-v1.6.1, lilygo-t3-discovery]
     steps:
       - uses: actions/checkout@v7
@@ -55,7 +55,7 @@ jobs:
       - run: esphome compile build/esphome/${{ matrix.example }}.yaml
 
   esphome-prerelease:
-    # ESPHome's beta: early warning of API changes (the sx126x listener changed in 2026.12)
+    # ESPHome's beta: early warning of API changes (e.g. the sx126x / sx127x listeners)
     name: ESPHome pre-release / ${{ matrix.example }}
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -70,7 +70,5 @@ jobs:
           python-version: "3.13"
       - run: pip install -U --pre esphome && esphome version
       - run: python scripts/localize_example.py examples/${{ matrix.example }}.yaml build/esphome
-      - name: Use the 2026.12 sx127x options
-        run: sed -i 's/# afc_bandwidth:/afc_bandwidth:/' build/esphome/${{ matrix.example }}.yaml
       - run: esphome config build/esphome/${{ matrix.example }}.yaml
       - run: esphome compile build/esphome/${{ matrix.example }}.yaml

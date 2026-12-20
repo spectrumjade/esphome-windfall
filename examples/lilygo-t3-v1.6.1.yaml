@@ -9,11 +9,10 @@
 # SX1276 vs. the SX1262 of the Heltec boards:
 # - FSK bandwidth is single-sided on the SX127x: 125_0kHz here passes +/-125 kHz,
 #   about the 234-312 kHz (total) the Heltec examples use.
-# - ESPHome before 2026.12 reports no RSSI for FSK packets (the signal sensors
-#   stay "unknown", min_rssi has no effect) and can't set the AFC bandwidth
-#   (the chip's 50 kHz default stays; windfall warns about it at compile time).
-#   With 2026.12, uncomment afc_bandwidth below. Its FSK RSSI is read after the
-#   packet, so it may show the noise floor rather than the sensor's signal.
+# - AFC runs on every packet with its own filter: afc_bandwidth must be at least
+#   the bandwidth (the chip's 50 kHz default is too narrow; windfall warns).
+# - FSK RSSI is read after the packet, so it may show the noise floor rather
+#   than the sensor's signal.
 # - No front-end amplifier: less range than a Heltec V4.
 #
 # OLED wear: the display is on at boot and for display_on_time after that, then
@@ -29,7 +28,7 @@ substitutions:
 esphome:
   name: ${name}
   friendly_name: Weather Station
-  min_version: 2026.11.0
+  min_version: 2026.12.0
   on_boot:
     - priority: -100              # after everything is set up: display on, timer started
       then:
@@ -68,7 +67,7 @@ sx127x:
   modulation: FSK
   frequency: 915000000      # EU: 868300000
   bandwidth: 125_0kHz       # single-sided: +/-125 kHz
-  # afc_bandwidth: 166_7kHz # ESPHome 2026.12+ (AFC runs on every packet)
+  afc_bandwidth: 166_7kHz   # AFC runs on every packet: at least the bandwidth
   bitrate: 17241
   bitsync: true             # bit synchronizer (needed in packet mode)
   packet_mode: true

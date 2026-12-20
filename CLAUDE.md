@@ -27,7 +27,7 @@ cd components/windfall && shasum -a 256 -c ../../tests/vendored.sha256
 
 Tests use a tiny `CHECK()` macro from `tests/check.h` (no framework); a new test file must be added to the `foreach` list in `tests/CMakeLists.txt`, and a new plain-C++ source to the `windfall_core` library there.
 
-CI compiles every example with the pinned minimum ESPHome (2026.11.0, `min_version`) and the latest release, plus a non-blocking pre-release job. Examples must contain `source: github://spectrumjade/esphome-windfall` or `localize_example.py` fails.
+CI compiles every example with the pinned minimum ESPHome (2026.12.0, `min_version`) and the latest release, plus a non-blocking pre-release job. Examples must contain `source: github://spectrumjade/esphome-windfall` or `localize_example.py` fails.
 
 ## Architecture
 
@@ -35,7 +35,7 @@ CI compiles every example with the pinned minimum ESPHome (2026.11.0, `min_versi
 - **Flat directory is required**: ESPHome only copies top-level sources of an external component, so no subdirectories.
 - **Data flow**: radio component → `Windfall` (hub, implements the radio's listener) `handle_packet()` → each enabled `Protocol::decode()` in turn (first success wins) → protocol-neutral `Reading` (`wf_reading.h`) → `SensorTable` records every sensor heard (discovery, replacement candidates) → matched to a `WindfallStation`, which owns entities, freshness windows, ID binding/preferences (`wf_binding`), rain offset/glitch filter (`wf_rain`) and ID-collision detection (`wf_collision`).
 - **Compile-time selection via defines set in `__init__.py`**: the radio (`WINDFALL_RADIO_SX126X` / `WINDFALL_RADIO_SX127X` — only the configured radio's header exists in the build) and each protocol (`WINDFALL_PROTOCOL_*`). `FILTER_SOURCE_FILES()` drops sources of protocols not listed in `protocols:`.
-- **ESPHome version compatibility**: the radio listener signature changed in 2026.12 (`std::span` vs `std::vector`), and sx127x RSSI in FSK is meaningless before 2026.12. Guard such differences with `ESPHOME_VERSION_CODE >= VERSION_CODE(...)` as in `windfall.h`, since both the minimum and latest versions must compile.
+- **ESPHome version compatibility**: both the minimum (2026.12.0) and the latest release must compile. If an ESPHome API changes in a later release, guard the difference with `ESPHOME_VERSION_CODE >= VERSION_CODE(...)` (or raise the minimum).
 - **Python codegen** (`__init__.py`): the `PROTOCOLS` dict holds per protocol the define, sources, model-name → kind ("family") map, and required radio settings (bitrate, sync word, payload length, frequencies) that final validation checks against the radio's YAML. Platform files (`sensor.py`, `binary_sensor.py`, `text_sensor.py`, `button.py`) attach entities to stations.
 - **Adding a protocol**: write a `Protocol` subclass (`wf_protocol.h`) in `proto_<name>.h/.cpp`, add an entry to `PROTOCOLS` in `__init__.py`, register it in the `Windfall` constructor under its define. All protocols share one receive configuration.
 

@@ -6,7 +6,7 @@ import logging
 import esphome.codegen as cg
 from esphome.components import sx126x, sx127x
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_MODEL, CONF_PROTOCOL, __version__ as ESPHOME_VERSION
+from esphome.const import CONF_ID, CONF_MODEL, CONF_PROTOCOL
 from esphome.core import CORE
 import esphome.final_validate as fv
 
@@ -251,16 +251,8 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _validate_hub,
-    cv.require_esphome_version(2026, 11, 0),
+    cv.require_esphome_version(2026, 12, 0),
 )
-
-
-def _esphome_at_least(major, minor):
-    parts = ESPHOME_VERSION.split(".")
-    try:
-        return (int(parts[0]), int(parts[1])) >= (major, minor)
-    except (ValueError, IndexError):
-        return True
 
 
 def _khz(value):
@@ -271,7 +263,7 @@ def _khz(value):
         return None
 
 
-def _check_sx127x(config, radio):
+def _check_sx127x(radio):
     """SX127x specifics. Its FSK bandwidths are single-sided (the filter passes
     +/- the value): 125 kHz there matches 250 kHz on an SX126x."""
     problems = []
@@ -285,22 +277,12 @@ def _check_sx127x(config, radio):
             f"bandwidth {bw:g} kHz is narrow for these sensors (single-sided on the SX127x): "
             "use 125_0kHz"
         )
-    if _esphome_at_least(2026, 12):
-        afc = _khz(radio.get("afc_bandwidth", "50_0kHz"))
-        if bw is not None and afc is not None and afc < bw:
-            problems.append(
-                f"afc_bandwidth {afc:g} kHz is narrower than bandwidth {bw:g} kHz: "
-                "use 166_7kHz (AFC runs on every packet)"
-            )
-    else:
+    afc = _khz(radio.get("afc_bandwidth", "50_0kHz"))
+    if bw is not None and afc is not None and afc < bw:
         problems.append(
-            "ESPHome before 2026.12 leaves the AFC bandwidth at the chip's 50 kHz "
-            "(narrower than the signal), which may cost range; 2026.12 adds afc_bandwidth"
+            f"afc_bandwidth {afc:g} kHz is narrower than bandwidth {bw:g} kHz: "
+            "use 166_7kHz (AFC runs on every packet)"
         )
-        if any(CONF_MIN_RSSI in st for st in config[CONF_STATIONS]):
-            problems.append(
-                "ESPHome before 2026.12 reports no RSSI for FSK packets: min_rssi has no effect"
-            )
     return problems
 
 
@@ -346,7 +328,7 @@ def _check_radio(config):
             bands = " or ".join(label for _, label in proto["frequencies"])
             problems.append(f"frequency {freq / 1e6:.3f} MHz is not near {bands}")
     if radio_name == "sx127x":
-        problems += _check_sx127x(config, radio)
+        problems += _check_sx127x(radio)
     for problem in dict.fromkeys(problems):
         _LOGGER.warning("windfall: %s settings: %s", radio_name, problem)
     return config

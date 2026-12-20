@@ -6,7 +6,7 @@
 # decoded or not. The OLED shows a status page; the findings are in the logs.
 #
 # Radio settings and the SX1276 notes (bandwidth, AFC, RSSI): see
-# lilygo-t3-v1.6.1.yaml. With ESPHome before 2026.12 the logged RSSI is "unknown".
+# lilygo-t3-v1.6.1.yaml.
 #
 # OLED wear: the display is on at boot and for display_on_time after that, then
 # switched off; the "Display On" button in Home Assistant wakes it again.
@@ -18,7 +18,7 @@ substitutions:
 esphome:
   name: ${name}
   friendly_name: Weather Station
-  min_version: 2026.11.0
+  min_version: 2026.12.0
   on_boot:
     - priority: -100              # after everything is set up: display on, timer started
       then:
@@ -58,7 +58,7 @@ sx127x:
   modulation: FSK
   frequency: 915000000      # EU: 868300000
   bandwidth: 125_0kHz       # single-sided: +/-125 kHz
-  # afc_bandwidth: 166_7kHz # ESPHome 2026.12+ (AFC runs on every packet)
+  afc_bandwidth: 166_7kHz   # AFC runs on every packet: at least the bandwidth
   bitrate: 17241
   bitsync: true             # bit synchronizer (needed in packet mode)
   packet_mode: true

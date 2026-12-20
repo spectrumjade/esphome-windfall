@@ -19,10 +19,8 @@
 #include "wf_sensor_table.h"
 
 #include <cmath>
-#include <vector>
-#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 12, 0)
 #include <span>
-#endif
+#include <vector>
 
 namespace esphome {
 namespace windfall {
@@ -50,27 +48,9 @@ class Windfall : public Component, public RadioListener {
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
 
-  // The radio delivers received packets from its loop(). Both listeners changed
-  // their signature in ESPHome 2026.12 (std::span; the std::vector form is
-  // deprecated).
-#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 12, 0)
+  // The radio delivers received packets from its loop().
   void on_packet(std::span<const uint8_t> packet, float rssi, float snr) override {
-    this->handle_packet(packet.data(), packet.size(), radio_rssi(rssi));
-  }
-#else
-  void on_packet(const std::vector<uint8_t> &packet, float rssi, float snr) override {
-    this->handle_packet(packet.data(), packet.size(), radio_rssi(rssi));
-  }
-#endif
-
-  // RSSI as the radio reports it, NAN when it has none: sx127x before ESPHome
-  // 2026.12 doesn't measure it in FSK mode and reports 0 dBm for every packet.
-  static float radio_rssi(float rssi) {
-#if defined(WINDFALL_RADIO_SX127X) && ESPHOME_VERSION_CODE < VERSION_CODE(2026, 12, 0)
-    return NAN;
-#else
-    return rssi;
-#endif
+    this->handle_packet(packet.data(), packet.size(), rssi);
   }
 
   // One received packet (public for tests and lambdas).

@@ -62,7 +62,7 @@ The frames, scalings and caveats are documented upstream in
 
 ## Quick start
 
-Requires **ESPHome 2026.11.0 or newer** (the component checks this).
+Requires **ESPHome 2026.12.0 or newer** (the component checks this).
 
 ```yaml
 external_components:
@@ -357,14 +357,12 @@ Compared with the SX1262 boards:
   `234_3kHz`–`312_0kHz` (total) are on the SX1262. `bitsync: true`, `packet_mode: true` and a
   `dio0_pin` are required.
 - **AFC.** The SX127x runs automatic frequency correction on every packet with its own filter
-  (`afc_bandwidth`). ESPHome before 2026.12 can't set it and leaves the chip's 50 kHz, narrower than the
-  signal, which may cost range. With 2026.12, set `afc_bandwidth: 166_7kHz`.
-- **RSSI.** ESPHome before 2026.12 reports none for FSK packets: the `rssi` sensors stay unknown and
-  `min_rssi` has no effect. 2026.12 reads it after the packet, so it may show the noise floor rather
-  than the sensor's signal.
+  (`afc_bandwidth`). The chip's default of 50 kHz is narrower than the signal, which may cost range: set
+  `afc_bandwidth: 166_7kHz`.
+- **RSSI** is read after the packet, so it may show the noise floor rather than the sensor's signal.
 - **Range.** No front-end amplifier, unlike the Heltec V4.
 
-Windfall warns at compile time about the first two (and a narrow `bandwidth`).
+Windfall warns at compile time about a narrow `bandwidth` or `afc_bandwidth`.
 
 ## Architecture and adding protocols
 
@@ -411,9 +409,8 @@ esphome compile build/esphome/heltec-v4.yaml
 Tests: the decoder (upstream's vectors plus hand-checked WH65 and WH32B frames), the `FoFrame` →
 `Reading` mapping, the boot rules and replacement candidate, the collision detector and the rain logic.
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs them. It also runs `esphome config` and
-`esphome compile` on every example, with the pinned minimum ESPHome (2026.11.0) and with the latest
-release. A pre-release job covers the `sx126x` / `sx127x` listener API that changed in ESPHome 2026.12
-(the T3 example with `afc_bandwidth` set).
+`esphome compile` on every example, with the pinned minimum ESPHome (2026.12.0) and with the latest
+release. A non-blocking pre-release job gives early warning of `sx126x` / `sx127x` API changes.
 
 ## Credits and license
 
