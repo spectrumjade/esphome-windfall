@@ -118,6 +118,7 @@ sensor:
     temperature: { name: "Temperature", id: in_temp }
     humidity: { name: "Humidity", id: in_hum }
     pressure: { name: "Station Pressure", id: pressure }
+    rssi: { name: "Signal" }
 
 binary_sensor:
   - platform: gpio
@@ -142,12 +143,22 @@ binary_sensor:
       - script.execute: display_wake
   - platform: windfall
     station: outdoor
-    battery_low: { name: "Battery Low" }
+    battery_low: { name: "Battery" }
     id_collision: { name: "ID Collision" }
   - platform: windfall
     station: indoor
-    battery_low: { name: "Battery Low" }
+    battery_low: { name: "Battery" }
     id_collision: { name: "ID Collision" }
+
+text_sensor:
+  - platform: windfall
+    station: outdoor
+    radio_id: { name: "Radio ID" }
+    replacement_candidate: { name: "Replacement Candidate" }
+  - platform: windfall
+    station: indoor
+    radio_id: { name: "Radio ID" }
+    replacement_candidate: { name: "Replacement Candidate" }
 
 font:
   - file: "gfonts://Roboto Condensed"
@@ -209,6 +220,14 @@ button:
     icon: mdi:monitor
     on_press:
       - script.execute: display_wake
+  - platform: windfall
+    station: outdoor
+    accept_replacement: { name: "Accept Replacement" }
+    forget_learned_id: { name: "Forget Learned ID" }
+  - platform: windfall
+    station: indoor
+    accept_replacement: { name: "Accept Replacement" }
+    forget_learned_id: { name: "Forget Learned ID" }
 
 script:
   - id: display_wake            # on now, off after display_on_time (a new call restarts the timer)

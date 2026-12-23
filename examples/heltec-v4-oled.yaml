@@ -175,6 +175,7 @@ sensor:
     temperature: { name: "Temperature", id: in_temp }
     humidity: { name: "Humidity", id: in_hum }
     pressure: { name: "Station Pressure", id: pressure }
+    rssi: { name: "Signal" }
 
 binary_sensor:
   - platform: gpio
@@ -199,11 +200,11 @@ binary_sensor:
       - script.execute: display_wake
   - platform: windfall
     station: outdoor
-    battery_low: { name: "Battery Low" }
+    battery_low: { name: "Battery" }
     id_collision: { name: "ID Collision" }
   - platform: windfall
     station: indoor
-    battery_low: { name: "Battery Low" }
+    battery_low: { name: "Battery" }
     id_collision: { name: "ID Collision" }
 
 text_sensor:
