@@ -12,14 +12,14 @@ The decoder comes from [universal-weather-node](https://github.com/franzenhof/un
 Gerhard Massenbichler (MIT). See [Credits](#credits-and-license).
 
 > **Status:** new. The decoder is checked against published example frames and real frames from upstream's
-> users. Upstream notes that **the WH65 (0x24 family) path has not been checked with a real sensor yet**.
-> Neither has this component. The first real-world target is an Ambient Weather WS-2000 (US 915 MHz).
-> Reports are welcome.
+> users. A WH65-type array (0x24 family) has been received and decoded with real hardware; its wind and rain
+> scaling has not been compared with a console yet. Reports are welcome.
 
 - [Hardware and sensors](#hardware-and-sensors)
 - [Quick start](#quick-start)
 - [Discovery](#discovery)
 - [Configuration](#configuration)
+- [One device per station](#one-device-per-station)
 - [Battery change: a new radio ID](#battery-change-a-new-radio-id)
 - [Rain](#rain)
 - [WH24 vs. WH65 scaling](#wh24-vs-wh65-scaling)
@@ -56,6 +56,9 @@ Fine Offset sensors (`model:` takes any of the names; aliases in the same row ar
 | `0x57` | WH57 (WH31L, DP60) lightning | strike counter, storm distance |
 | `0x41`–`0x46` | WH41, WH0290 (Ambient PM25), WH43, WH45 (DP250), WH46 | PM1 / PM2.5 / PM4 / PM10, CO2, temperature, humidity |
 | `0x55`, `0x35`, `0x54` | WH55 leak (DP70), WN35 leaf wetness (DP10), LDS01 distance | leak, leaf wetness, distance |
+
+The `0x24`, `0x25`, `0x32`, `0x30` and `0x37` families send only a one-bit low-battery flag: there is no
+voltage or percentage to decode, so `battery_voltage` stays empty for them.
 
 The frames, scalings and caveats are documented upstream in
 [`lib/FineOffsetSensorReceiver/README.md`](https://github.com/franzenhof/universal-weather-node/blob/5f3a29c21d05f97f168c375ae1f76fe5c6527bf4/lib/FineOffsetSensorReceiver/README.md).
@@ -155,6 +158,7 @@ windfall:
     - id: outdoor                 # permanent: entities hang off this id
       protocol: fine_offset       # default
       model: WH65B                # the kind of sensor this station accepts
+      device_id: outdoor_device   # optional: sub-device for all its entities, see below
       station_id: 0x5A            # current radio ID; omit = match on model only
       wh24_units: false           # 0x24 family only, see "WH24 vs. WH65"
       on_id_change: suggest       # suggest (default) | follow
@@ -168,6 +172,7 @@ current binding, which changes after a battery change (see below).
 |--------|-------------|
 | `model` | Required. Sensors of the same kind (Fine Offset: the same family) can replace each other. |
 | `station_id` | The radio ID as discovery prints it. Without it the station is **model-only**: it takes any sensor of that model. Use model-only only when yours is the only sensor of that model in range (check with discovery). A neighbour's identical sensor would be mixed in. |
+| `device_id` | A sub-device from `esphome: devices:` for all of the station's entities, see [One device per station](#one-device-per-station). |
 | `on_id_change` | `suggest`: a battery change is offered as a replacement candidate and nothing is re-bound until you press *accept replacement*. `follow`: a single candidate is adopted automatically, under exactly the same conditions. |
 | `min_rssi` | Frames weaker than this are ignored for this station. Signal strength varies by ±5–10 dB, so set it well below your sensor's usual value. It can't separate two equally strong transmitters. |
 
@@ -187,6 +192,32 @@ its measurements and RSSI are published as **unknown** instead of repeating old 
 
 Windfall doesn't compute anything Home Assistant already provides: derived weather values (dew point,
 feels-like), sun, history, uploads to weather services, MQTT.
+
+## One device per station
+
+By default the entities belong to the ESPHome node itself. To show each station as its own device in Home
+Assistant, declare ESPHome [sub-devices](https://esphome.io/components/esphome/#sub-devices) and give each
+station a `device_id`:
+
+```yaml
+esphome:
+  devices:
+    - id: outdoor_device
+      name: Outdoor Array
+      relation: via               # separate hardware, reached through this node
+
+windfall:
+  stations:
+    - id: outdoor
+      model: WH65B
+      device_id: outdoor_device
+```
+
+All `platform: windfall` entities of the station inherit it. A `device_id:` on a single entity overrides
+it. Names only have to be unique per device, so two stations can both have a `Temperature`.
+
+**Changing an existing node:** Home Assistant recognises an entity that moved to another device by its
+name. Keep the entity names unchanged when you add `device_id`, otherwise they appear as new entities.
 
 ## Battery change: a new radio ID
 

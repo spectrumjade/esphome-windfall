@@ -20,6 +20,13 @@ esphome:
   name: ${name}
   friendly_name: Weather Station
   min_version: 2026.12.0
+  devices:                 # one Home Assistant device per station
+    - id: outdoor_device
+      name: Outdoor Array
+      relation: via        # separate hardware, reached over RF
+    - id: indoor_device
+      name: Indoor Sensor
+      relation: via
   on_boot:
     - priority: 700   # after the outputs (800), before the display (400)
       then:
@@ -87,27 +94,29 @@ windfall:
   stations:
     - id: outdoor
       model: WH65B
+      device_id: outdoor_device
       station_id: 0x5A
     - id: indoor
       model: WH32B
+      device_id: indoor_device
       station_id: 0x3C
 
 sensor:
   - platform: windfall
     station: outdoor
-    temperature: { name: "Outdoor Temperature", id: out_temp }
-    humidity: { name: "Outdoor Humidity", id: out_hum }
+    temperature: { name: "Temperature", id: out_temp }
+    humidity: { name: "Humidity", id: out_hum }
     wind_speed: { name: "Wind Speed", id: wind }
     wind_gust: { name: "Wind Gust", id: gust }
     wind_direction: { name: "Wind Direction", id: wind_dir }
     rain_total: { name: "Rain Total", id: rain }
     uv_index: { name: "UV Index", id: uv }
     illuminance: { name: "Illuminance" }
-    rssi: { name: "Outdoor Array Signal", id: out_rssi }
+    rssi: { name: "Signal", id: out_rssi }
   - platform: windfall
     station: indoor
-    temperature: { name: "Indoor Temperature", id: in_temp }
-    humidity: { name: "Indoor Humidity", id: in_hum }
+    temperature: { name: "Temperature", id: in_temp }
+    humidity: { name: "Humidity", id: in_hum }
     pressure: { name: "Station Pressure", id: pressure }
 
 binary_sensor:
@@ -133,7 +142,7 @@ binary_sensor:
       - script.execute: display_wake
   - platform: windfall
     station: outdoor
-    battery_low: { name: "Outdoor Array Battery Low" }
+    battery_low: { name: "Battery Low" }
 
 font:
   - file: "gfonts://Roboto Condensed"

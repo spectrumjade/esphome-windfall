@@ -83,6 +83,13 @@ static void hand_checked()
     wh65[3] = 0x80 | 0x10 | 0x08 | 0x01; wh65[4] = 0x5E; wh65[6] = 0x00;   // wind raw 0x100 = 256 -> 16.32 m/s
     seal(wh65, sizeof(wh65));
     CHECK(foDecode(wh65, sizeof(wh65), f) && !f.batteryOk && near(f.tempC, -5.0f) && near(f.windAvgMs, 16.32f));
+    // A real WH65 packet as received (32 bytes, noise after the 17-byte frame): 4.7 C, 57 %,
+    // 241 deg, wind raw 1, gust raw 1, rain 23643 counts, at night. No battery voltage in the frame.
+    const size_t n = hex("241CF101BF3901015C5B0001000000E7CB204073543A28604A899006006860A4", buf);
+    CHECK(n == FO_MAX_FRAME_LEN && foDecode(buf, n, f) && !strcmp(f.model, "WH65") && f.id == 0x1C);
+    CHECK(near(f.tempC, 4.7f) && f.humidity == 57 && f.windDirDeg == 241);
+    CHECK(near(f.windAvgMs, 0.06375f, 0.001f) && near(f.windGustMs, 0.51f) && near(f.rainMm, 6005.322f, 0.01f));
+    CHECK(f.uvIndex == 0 && f.hasLight && f.lightLux == 0 && !f.hasPressure && f.batteryOk && f.batteryMv == 0);
     // rain counter at its 16-bit maximum: 65535 x 0.254 mm
     wh65[8] = 0xFF; wh65[9] = 0xFF; seal(wh65, sizeof(wh65));
     CHECK(foDecode(wh65, sizeof(wh65), f) && near(f.rainMm, 16645.89f, 0.05f));

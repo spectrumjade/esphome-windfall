@@ -47,7 +47,7 @@ from esphome.const import (
     UNIT_VOLT,
 )
 
-from . import CONF_STATION, WindfallStation, windfall_ns
+from . import CONF_STATION, WindfallStation, inherit_device, windfall_ns
 
 DEPENDENCIES = ["windfall"]
 
@@ -138,17 +138,20 @@ MEASUREMENTS = {
     ),
 }
 
-CONFIG_SCHEMA = cv.Schema(
-    {
-        cv.Required(CONF_STATION): cv.use_id(WindfallStation),
-        **{cv.Optional(key): schema for key, (_, schema) in MEASUREMENTS.items()},
-        cv.Optional(CONF_RSSI): _s(
-            UNIT_DECIBEL_MILLIWATT,
-            1,
-            DEVICE_CLASS_SIGNAL_STRENGTH,
-            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-        ),
-    }
+CONFIG_SCHEMA = cv.All(
+    inherit_device(*MEASUREMENTS, CONF_RSSI),
+    cv.Schema(
+        {
+            cv.Required(CONF_STATION): cv.use_id(WindfallStation),
+            **{cv.Optional(key): schema for key, (_, schema) in MEASUREMENTS.items()},
+            cv.Optional(CONF_RSSI): _s(
+                UNIT_DECIBEL_MILLIWATT,
+                1,
+                DEVICE_CLASS_SIGNAL_STRENGTH,
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            ),
+        }
+    ),
 )
 
 

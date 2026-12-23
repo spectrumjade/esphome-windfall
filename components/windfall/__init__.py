@@ -1,12 +1,13 @@
 """Windfall: wireless weather-station sensors (Fine Offset / Ecowitt / Ambient Weather ...)
 received with ESPHome's sx126x (SX1262 ...) or sx127x (SX1276 ...) component."""
 
+import copy
 import logging
 
 import esphome.codegen as cg
 from esphome.components import sx126x, sx127x
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_MODEL, CONF_PROTOCOL
+from esphome.const import CONF_DEVICE_ID, CONF_ID, CONF_MODEL, CONF_PROTOCOL
 from esphome.core import CORE
 import esphome.final_validate as fv
 
@@ -141,6 +142,8 @@ STATION_SCHEMA = cv.All(
                 *PROTOCOLS, lower=True
             ),
             cv.Required(CONF_MODEL): cv.string_strict,
+            # sub-device of the station's entities, see inherit_device()
+            cv.Optional(CONF_DEVICE_ID): cv.sub_device_id,
             cv.Optional(CONF_STATION_ID): cv.All(
                 cv.hex_int, cv.Range(min=0, max=0xFFFFFF)
             ),
@@ -155,6 +158,42 @@ STATION_SCHEMA = cv.All(
     ),
     _validate_station,
 )
+
+
+def _station_device_id(station_id):
+    """The `device_id:` of a station as written in the YAML, or None."""
+    hub = (CORE.raw_config or {}).get("windfall")
+    stations = hub.get(CONF_STATIONS) if isinstance(hub, dict) else None
+    if isinstance(stations, dict):  # a single station without a list
+        stations = [stations]
+    for station in stations or []:
+        if isinstance(station, dict) and str(station.get(CONF_ID)) == str(station_id):
+            return station.get(CONF_DEVICE_ID)
+    return None
+
+
+def inherit_device(*keys):
+    """Validator for the platforms: entities without a `device_id:` of their own get the
+    station's. It must run before the entity schemas, which check that names are unique
+    per device; the hub may not be validated by then, hence the raw config."""
+
+    def validator(config):
+        if not isinstance(config, dict):
+            return config
+        device_id = _station_device_id(config.get(CONF_STATION))
+        if device_id is None:
+            return config
+        config = copy.copy(config)
+        for key in keys:
+            entity = config.get(key)
+            if isinstance(entity, dict) and CONF_DEVICE_ID not in entity:
+                # a copy: a YAML anchor may share the entity between stations
+                entity = copy.copy(entity)
+                entity[CONF_DEVICE_ID] = device_id
+                config[key] = entity
+        return config
+
+    return validator
 
 
 def _kind(station):

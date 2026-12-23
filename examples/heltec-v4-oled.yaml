@@ -39,6 +39,13 @@ esphome:
   name: ${name}
   friendly_name: Weather Station
   min_version: 2026.12.0
+  devices:                 # one Home Assistant device per station
+    - id: outdoor_device
+      name: Outdoor Array
+      relation: via        # separate hardware, reached over RF
+    - id: indoor_device
+      name: Indoor Sensor
+      relation: via
   on_boot:
     - priority: 900
       then:
@@ -143,28 +150,30 @@ windfall:
     - id: outdoor
       protocol: fine_offset
       model: WH65B
+      device_id: outdoor_device
       station_id: 0x5A     # as printed by discovery
     - id: indoor
       protocol: fine_offset
       model: WH32B
+      device_id: indoor_device
       station_id: 0x3C
 
 sensor:
   - platform: windfall
     station: outdoor
-    temperature: { name: "Outdoor Temperature", id: out_temp }
-    humidity: { name: "Outdoor Humidity", id: out_hum }
+    temperature: { name: "Temperature", id: out_temp }
+    humidity: { name: "Humidity", id: out_hum }
     wind_speed: { name: "Wind Speed", id: wind }
     wind_gust: { name: "Wind Gust", id: gust }
     wind_direction: { name: "Wind Direction", id: wind_dir }
     rain_total: { name: "Rain Total", id: rain }
     uv_index: { name: "UV Index", id: uv }
     illuminance: { name: "Illuminance" }
-    rssi: { name: "Outdoor Array Signal", id: out_rssi }
+    rssi: { name: "Signal", id: out_rssi }
   - platform: windfall
     station: indoor
-    temperature: { name: "Indoor Temperature", id: in_temp }
-    humidity: { name: "Indoor Humidity", id: in_hum }
+    temperature: { name: "Temperature", id: in_temp }
+    humidity: { name: "Humidity", id: in_hum }
     pressure: { name: "Station Pressure", id: pressure }
 
 binary_sensor:
@@ -190,21 +199,21 @@ binary_sensor:
       - script.execute: display_wake
   - platform: windfall
     station: outdoor
-    battery_low: { name: "Outdoor Array Battery Low" }
-    id_collision: { name: "Outdoor Array ID Collision" }
+    battery_low: { name: "Battery Low" }
+    id_collision: { name: "ID Collision" }
   - platform: windfall
     station: indoor
-    battery_low: { name: "Indoor Sensor Battery Low" }
+    battery_low: { name: "Battery Low" }
 
 text_sensor:
   - platform: windfall
     station: outdoor
-    radio_id: { name: "Outdoor Array Radio ID" }
-    replacement_candidate: { name: "Outdoor Array Replacement Candidate" }
+    radio_id: { name: "Radio ID" }
+    replacement_candidate: { name: "Replacement Candidate" }
   - platform: windfall
     station: indoor
-    radio_id: { name: "Indoor Sensor Radio ID" }
-    replacement_candidate: { name: "Indoor Sensor Replacement Candidate" }
+    radio_id: { name: "Radio ID" }
+    replacement_candidate: { name: "Replacement Candidate" }
   - platform: template
     name: "RF Front End"
     entity_category: diagnostic
@@ -219,12 +228,12 @@ button:
       - script.execute: display_wake
   - platform: windfall
     station: outdoor
-    accept_replacement: { name: "Outdoor Array Accept Replacement" }
-    forget_learned_id: { name: "Outdoor Array Forget Learned ID" }
+    accept_replacement: { name: "Accept Replacement" }
+    forget_learned_id: { name: "Forget Learned ID" }
   - platform: windfall
     station: indoor
-    accept_replacement: { name: "Indoor Sensor Accept Replacement" }
-    forget_learned_id: { name: "Indoor Sensor Forget Learned ID" }
+    accept_replacement: { name: "Accept Replacement" }
+    forget_learned_id: { name: "Forget Learned ID" }
 
 font:
   - file: "gfonts://Roboto Condensed"

@@ -14,6 +14,13 @@ esphome:
   name: ${name}
   friendly_name: Weather Station
   min_version: 2026.12.0
+  devices:                 # one Home Assistant device per station
+    - id: outdoor_device
+      name: Outdoor Array
+      relation: via        # separate hardware, reached over RF
+    - id: indoor_device
+      name: Indoor Sensor
+      relation: via
 
 esp32:
   board: heltec_wifi_lora_32_V3
@@ -64,59 +71,61 @@ windfall:
     - id: outdoor
       protocol: fine_offset
       model: WH65B         # the WS-2000's 7-in-1 array (0x24 family)
+      device_id: outdoor_device
       station_id: 0x5A     # as printed by discovery; omit = match on model only
       # wh24_units: true   # only for an old WH24 / HP1000 array (see README)
       on_id_change: suggest
     - id: indoor
       protocol: fine_offset
       model: WH32B         # indoor temperature / humidity / pressure
+      device_id: indoor_device
       station_id: 0x3C
 
 sensor:
   - platform: windfall
     station: outdoor
-    temperature: { name: "Outdoor Temperature" }
-    humidity: { name: "Outdoor Humidity" }
+    temperature: { name: "Temperature" }
+    humidity: { name: "Humidity" }
     wind_speed: { name: "Wind Speed" }
     wind_gust: { name: "Wind Gust" }
     wind_direction: { name: "Wind Direction" }
     rain_total: { name: "Rain Total" }
     uv_index: { name: "UV Index" }
     illuminance: { name: "Illuminance" }
-    rssi: { name: "Outdoor Array Signal" }
+    rssi: { name: "Signal" }
   - platform: windfall
     station: indoor
-    temperature: { name: "Indoor Temperature" }
-    humidity: { name: "Indoor Humidity" }
+    temperature: { name: "Temperature" }
+    humidity: { name: "Humidity" }
     pressure: { name: "Station Pressure" }
-    rssi: { name: "Indoor Sensor Signal" }
+    rssi: { name: "Signal" }
 
 binary_sensor:
   - platform: windfall
     station: outdoor
-    battery_low: { name: "Outdoor Array Battery Low" }
-    id_collision: { name: "Outdoor Array ID Collision" }
+    battery_low: { name: "Battery Low" }
+    id_collision: { name: "ID Collision" }
   - platform: windfall
     station: indoor
-    battery_low: { name: "Indoor Sensor Battery Low" }
-    id_collision: { name: "Indoor Sensor ID Collision" }
+    battery_low: { name: "Battery Low" }
+    id_collision: { name: "ID Collision" }
 
 text_sensor:
   - platform: windfall
     station: outdoor
-    radio_id: { name: "Outdoor Array Radio ID" }
-    replacement_candidate: { name: "Outdoor Array Replacement Candidate" }
+    radio_id: { name: "Radio ID" }
+    replacement_candidate: { name: "Replacement Candidate" }
   - platform: windfall
     station: indoor
-    radio_id: { name: "Indoor Sensor Radio ID" }
-    replacement_candidate: { name: "Indoor Sensor Replacement Candidate" }
+    radio_id: { name: "Radio ID" }
+    replacement_candidate: { name: "Replacement Candidate" }
 
 button:
   - platform: windfall
     station: outdoor
-    accept_replacement: { name: "Outdoor Array Accept Replacement" }
-    forget_learned_id: { name: "Outdoor Array Forget Learned ID" }
+    accept_replacement: { name: "Accept Replacement" }
+    forget_learned_id: { name: "Forget Learned ID" }
   - platform: windfall
     station: indoor
-    accept_replacement: { name: "Indoor Sensor Accept Replacement" }
-    forget_learned_id: { name: "Indoor Sensor Forget Learned ID" }
+    accept_replacement: { name: "Accept Replacement" }
+    forget_learned_id: { name: "Forget Learned ID" }

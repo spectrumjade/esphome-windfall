@@ -3,7 +3,7 @@ from esphome.components import button
 import esphome.config_validation as cv
 from esphome.const import ENTITY_CATEGORY_CONFIG
 
-from . import CONF_STATION, WindfallStation, windfall_ns
+from . import CONF_STATION, WindfallStation, inherit_device, windfall_ns
 
 DEPENDENCIES = ["windfall"]
 
@@ -18,16 +18,19 @@ ACTIONS = {
     CONF_FORGET_LEARNED_ID: (StationAction.FORGET_LEARNED_ID, "mdi:backup-restore"),
 }
 
-CONFIG_SCHEMA = cv.Schema(
-    {
-        cv.Required(CONF_STATION): cv.use_id(WindfallStation),
-        **{
-            cv.Optional(key): button.button_schema(
-                WindfallButton, entity_category=ENTITY_CATEGORY_CONFIG, icon=icon
-            )
-            for key, (_, icon) in ACTIONS.items()
-        },
-    }
+CONFIG_SCHEMA = cv.All(
+    inherit_device(*ACTIONS),
+    cv.Schema(
+        {
+            cv.Required(CONF_STATION): cv.use_id(WindfallStation),
+            **{
+                cv.Optional(key): button.button_schema(
+                    WindfallButton, entity_category=ENTITY_CATEGORY_CONFIG, icon=icon
+                )
+                for key, (_, icon) in ACTIONS.items()
+            },
+        }
+    ),
 )
 
 
