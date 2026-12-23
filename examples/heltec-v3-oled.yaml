@@ -143,6 +143,11 @@ binary_sensor:
   - platform: windfall
     station: outdoor
     battery_low: { name: "Battery Low" }
+    id_collision: { name: "ID Collision" }
+  - platform: windfall
+    station: indoor
+    battery_low: { name: "Battery Low" }
+    id_collision: { name: "ID Collision" }
 
 font:
   - file: "gfonts://Roboto Condensed"

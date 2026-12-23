@@ -124,6 +124,7 @@ binary_sensor:
   - platform: windfall
     station: indoor
     battery_low: { name: "Battery Low" }
+    id_collision: { name: "ID Collision" }
 
 text_sensor:
   - platform: windfall
